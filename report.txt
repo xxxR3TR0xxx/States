@@ -1,0 +1,199 @@
+// Juan Montoya  
+// report.txt
+
+1. EXPLAINING HOW **usastates** WORKS FROM THE USER PERSPECTIVE
+
+  From the perspective of the user, the program is a simple study tool that loads a CSV file of U.S. states and lets you look things up by menu. When the program starts, it asks:
+
+  ```
+  What is the name of the file?
+  ```
+
+  You type the filename (for example, `states.csv`). If the file can’t be opened, the program prints:
+
+  ```
+  File not found (due to incorrect reference)
+  ```
+
+  and exits.
+
+  If the file opens successfully, the program reads all records and then shows a 4-option menu:
+
+  ```
+  Tasks you can perform:
+  1. Show all states
+  2. List a state's info
+  3. List states capital
+  4. Quit
+  Choice?
+  ```
+
+  The interface is case-insensitive where the user types state abbreviations. Choices behave as follows:
+
+  - `1` → **Show all states**  
+    Prints *every* row in CSV format (e.g., `AL,Alabama,Montgomery,1819`), one per line, then a blank line.
+
+  - `2` → **List a state's info (by abbreviation)**  
+    Prompts: `What state (enter abbreviation only)?`  
+    You enter a two-letter code such as `ny` or `Ny`. Input is uppercased internally and matched, and the full CSV row is printed (e.g., `NY,New York,Albany,1788`). If nothing matches, it prints `Nothing was found` and returns to the menu.
+
+  - `3` → **List a state's capital (by abbreviation)**  
+    Prompts: `What state (abbreviation)`  
+    You enter a two-letter code such as `ca`. It prints only the capital (e.g., `Sacramento`). If nothing matches, it prints `Nothing was found` and returns to the menu.
+
+  - `4` → **Quit**  
+    Prints: `You just quit the program, goodbye!` and then exits.
+
+  If you type anything other than `1`, `2`, `3`, or `4` at the menu, the program prints `Invalid options, please try again` and re-prompts.
+
+  Notes for students using the tool:
+  - Abbreviations must be exactly two letters (e.g., `AL`, `tx`, `Va`); the program uppercases them for you.
+  - The “Show all states” option is useful for scanning the dataset quickly.
+  - The program keeps looping after each action until you select `4` to quit.
+
+
+
+2. EXPLAINING HOW **usastates** WORKS INTERNALLY
+
+  The program is implemented in three files as required by the specification:
+
+  - **usastates.c** → the main driver (prompts for file, reads data, runs the menu loop)
+  - **statesfunc.c** → all helper functions (input cleanup, menu, CSV parsing, lookups, and printing)
+  - **statesfunc.h** → the public interface (struct, constants, and function prototypes)
+
+  **Libraries used**
+  - `<stdio.h>` → file I/O (`FILE*`, `fopen`, `fgets`), printing (`printf`)
+  - `<stdlib.h>` → `atoi` for converting the year token to an `int`
+  - `<string.h>` → string utilities (`strlen`, `strcpy`, `strtok`, `strstr`)
+  - `<ctype.h>` → `toupper` for case-insensitive handling of user input
+
+  **Core data structure**
+  ```c
+  #define MAX_STATE   100   // maximum number of records
+  #define MAX_CAPITAL 30    // max chars for capital (including '\0')
+  #define MAX_ABB     3     // two letters + '\0'
+  typedef struct {
+      char abb[MAX_ABB];         // e.g., "AL"
+      char state[MAX_STATE];     // state name
+      char capital[MAX_CAPITAL]; // capital name
+      int  year;                 // year joined the union
+  } State;
+  ```
+  The array of `State` holds up to `MAX_STATE` records (per spec, no global variables other than constants).
+
+  ---
+
+  ### INTERNAL STRUCTURE AND FUNCTIONALITY
+
+  **Header file (`statesfunc.h`)**
+  - Declares constants, the `State` struct, and all function prototypes:
+    `cleanup`, `displaychoice`, `readstates`, `listalldata`, `liststateinfo`, `listcapital`, and `display`.
+
+  **Helper implementations (`statesfunc.c`)**
+
+  - `void cleanup(char input[])`  
+    Purpose: Removes any trailing newline ('\n') or carriage return ('\r') characters
+     from strings read using fgets().
+    Why it matters: Keeps tokens clean (no embedded `\n` or '\r) so comparisons and `fopen` work as expected.
+
+  - `int displaychoice()`  
+    Purpose: Print the menu, read a line, validate that it is exactly one of `'1'..'4'`, and return the numeric choice.  
+    Behavior: On invalid input, prints an error and re-prompts in a loop.  
+    Why it matters: Centralizes input validation and keeps `main()` clean.
+
+  - `int readstates(FILE *fp, State states[])`  
+    Purpose: Read CSV lines of the form `"AB,State,Capital,Year"`.  
+    Implementation details:  
+      - Reads each line with `fgets(readfile, 50, fp)`.  
+      - Splits with `strtok` on commas: abb → state → capital → year.  
+      - Converts the year token to `int` via `atoi`.  
+      - Stores each parsed record in `states[count]`, increments `count`, stops at EOF.  
+    Why it matters: Provides a single pass loader that populates the in-memory dataset used by the menu features.
+
+  - `void listalldata(State states[], int count)`  
+    Purpose: Print all records, one per line, in CSV format.  
+    Implementation: Iterates `0..count-1`, calling `display(states[i])`. Adds a trailing blank line for readability.
+
+  - `void listcapital(State states[], int count, int choice)`  
+    Purpose: Prompt for a two-letter abbreviation and print only the matching capital.  
+    Implementation:  
+      - Reads input with `fgets`, applies `cleanup`, rejects non-2-char strings.  
+      - Uppercases the two letters with `toupper`.  
+      - Scans records and compares with `strstr(states[i].abb, stateEntry)`.  
+      - Prints the capital on match; otherwise prints `Nothing was found`.  
+    Why it matters: Demonstrates a focused retrieval path (abbrev → capital) that’s student-friendly.
+
+  - `void liststateinfo(State states[], int count, int choice)`  
+    Purpose: Prompt for a two-letter abbreviation and print the **full** CSV row.  
+    Implementation: Same input handling as `listcapital`; on match, calls `display(states[i])`.  
+    Why it matters: Shows a richer view for the same lookup key.
+
+  - `void display(State x)`  
+    Purpose: Single record printer in CSV order: `abb,state,capital,year`.  
+    Why it matters: Centralizes formatting and avoids duplication across features.
+
+  **Main driver (`usastates.c`)**
+
+  1) Prompts the user for the filename with `fgets`, strips newline via `cleanup`, then `fopen` in read mode.  
+  2) If the open fails, prints a friendly message and exits with code `1`.  
+  3) Declares `State states[MAX_STATE]` and calls `readstates` to populate the array and get `count`.  
+  4) Enters a menu loop by repeatedly calling `displaychoice()` and dispatching to:
+     - `listalldata(states, count)` for option 1
+     - `liststateinfo(states, count, choice)` for option 2
+     - `listcapital(states, count, choice)` for option 3
+     - option 4 exits the loop, prints the goodbye message, and returns 0.
+
+  **Conventions and assumptions**
+  - **Case-insensitivity**: All abbreviation input is uppercased before matching (per spec).  
+  - **No global variables** other than max-size constants (per spec).  
+  - **Capacity**: Up to 100 records, sufficient for U.S. states and expansion scenarios noted in the spec.  
+  - **CSV parsing**: Assumes well-formed input (per spec).  
+  - **Exact-match behavior**: Abbreviations are exactly two letters in the data; user input is validated to length 2 and uppercased. Using `strstr` on a 2-character `abb` field is equivalent to exact match in this context.
+
+
+3. EXPLAINING HOW I VERIFIED THAT THE OUTPUT OF **usastates** IS CORRECT
+
+  I verified correctness along three axes: **file handling & load**, **menu behaviors**, and **case-insensitive lookups**. I used the provided CSV (properly formatted) and also spot-checked with a shortened test file.
+
+  **A) File open & load**
+  - **Valid file**: Entered a correct filename. Program proceeded to the menu without errors.  
+  - **Invalid file**: Entered a nonexistent filename. Program printed  
+    `File not found (due to incorrect reference)` and exited with code `1`.  
+  - **Count sanity**: After loading, I ran option `1` (**Show all states**) and confirmed:
+    - The number of printed lines matched the number of rows in the CSV.
+    - Each printed row followed the order `abb,state,capital,year`.  
+    - Spot-checked the first few and last few lines to ensure parsing consistency (abbreviation, correct capital, and numeric year).
+
+  **B) Menu validation & loop**
+  - Entered invalid menu inputs (`0`, `5`, `abc`, empty line). Program responded with  
+    `Invalid options, please try again` and re-prompted, never crashing or skipping.  
+  - Verified that selecting `4` printed  
+    `You just quit the program, goodbye!` and terminated cleanly.
+
+  **C) Lookup behaviors (case-insensitive)**
+  - **Option 2 — full info by abbreviation**  
+    - Inputs tested: `ny`, `Tx`, `ca`, `AL`, `xx`.  
+    - For real abbreviations, program printed the complete CSV row (e.g., `TX,Texas,Austin,1845`). I also confirmed with the CSV file to make sure this data was displayed correctly.
+    - For non-existent `xx`, program printed `Nothing was found`.  
+    - Confirmed that lower/mixed case inputs worked the same as uppercase (per spec’s case-insensitivity).
+
+  - **Option 3 — capital by abbreviation**  
+    - Inputs tested: `fl`, `Wa`, `az`.  
+    - Program printed only the capital (e.g., `Tallahassee`) followed by a blank line. Also confirmed with the CSV file to make sure this data was displayed correctly.
+    - For invalid codes (`zz`), program printed `Nothing was found`.
+
+  **D) Formatting & robustness**
+  - Confirmed that option `1` lists all records in consistent CSV formatting with a trailing blank line for readability.  
+  - Confirmed no global mutable state is used (only constants), aligning with the spec.  
+  - Confirmed that input cleanup removes trailing newlines after `fgets`, preventing subtle compare and compile failures.
+
+  **E) Alignment with the assignment spec**
+  - **Struct and headers**: The `State` struct lives in the header; prototypes are declared there (per spec).  
+  - **No globals**: Only constant max sizes are global (allowed).  
+  - **Case-insensitive checking**: Implemented via `toupper` on user input.  
+  - **Decomposition**: CSV reading, menu handling, record printing, and lookups are factored into separate functions.  
+  - **Educational features**: Provides several useful options for learners: full list, detailed state info, and capitals.  
+    (Spec allows “just a few” options; these meet that bar cleanly.)
+
+  **Final summary**  
+  Through targeted tests of file handling, menu validation, case-insensitive lookups, and CSV parsing, the program’s behavior matches the specification. The interface is simple and robust, outputs are correctly formatted, and the internal design (struct + helpers + no globals) aligns with the assignment’s requirements.
